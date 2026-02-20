@@ -1,8 +1,11 @@
+from __future__ import annotations
+
 import asyncio
 import html
 import random
 import string
 import logging
+from typing import Optional
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatAction, ParseMode
@@ -93,7 +96,7 @@ def _build_extra_template(cfg: dict) -> str:
     return "\n".join(lines)
 
 
-async def _send(update: Update, text: str, kb=None, edit: bool | None = None):
+async def _send(update: Update, text: str, kb=None, edit: Optional[bool] = None):
     """Send or edit a message depending on context."""
     should_edit = edit if edit is not None else bool(update.callback_query)
     target = update.callback_query.message if update.callback_query else update.effective_message
@@ -307,7 +310,7 @@ async def mode_selected(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return VM_NAME
 
 
-async def _handle_name(update: Update, context: ContextTypes.DEFAULT_TYPE, name: str | None):
+async def _handle_name(update: Update, context: ContextTypes.DEFAULT_TYPE, name: Optional[str]):
     cfg = context.user_data["deploy"]
     if name:
         cfg["vm_name"] = _sanitize_name(name)
@@ -974,7 +977,7 @@ async def ping_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 MAX_OUTPUT_LEN = 3500
 
 
-async def _ssh_exec(ip: str, command: str, password: str | None = None) -> dict:
+async def _ssh_exec(ip: str, command: str, password: Optional[str] = None) -> dict:
     import asyncssh
 
     connect_kwargs: dict = {
