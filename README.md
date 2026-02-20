@@ -4,13 +4,15 @@ Telegram bot for automated VM deployment on OpenNebula.
 
 ## Features
 
-- **List Templates** — browse available VM templates with specs
+- **List Templates** — browse available VM templates with specs, click to deploy
 - **Deploy VM** — interactive flow with quick-deploy (template defaults) or custom resources (CPU, RAM, disk, password, count)
-- **List VMs** — paginated VM list with state indicators
+- **List VMs** — paginated VM list with state indicators and VM IDs
 - **VM Actions** — start, reboot, power off (delete is intentionally disabled)
 - **VM Info** — check specs and IP of any VM
+- **Health Check** — ping VM to verify connectivity
+- **SSH Exec** — run commands on VM via SSH directly from Telegram
 
-## Setup
+## Quick Start
 
 ### 1. Create a Telegram Bot
 
@@ -20,9 +22,8 @@ Talk to [@BotFather](https://t.me/BotFather), create a new bot, and copy the tok
 
 ```bash
 cp .env.example .env
+nano .env
 ```
-
-Edit `.env` with your values:
 
 | Variable | Description |
 |---|---|
@@ -31,8 +32,11 @@ Edit `.env` with your values:
 | `ONE_USERNAME` | OpenNebula username |
 | `ONE_PASSWORD` | OpenNebula password |
 | `ALLOWED_USERS` | *(optional)* comma-separated Telegram user IDs to restrict access |
+| `SSH_USER` | *(optional)* SSH user for `/exec`, default: `root` |
+| `SSH_KEY_PATH` | *(optional)* path to SSH private key |
+| `SSH_TIMEOUT` | *(optional)* SSH timeout in seconds, default: `15` |
 
-### 3. Install & Run
+### 3. Run (development)
 
 ```bash
 python3 -m venv .venv
@@ -41,37 +45,80 @@ pip install -r requirements.txt
 python main.py
 ```
 
+## Production Deployment
+
+### systemd (recommended)
+
+```bash
+# One-line install
+sudo bash deploy/install.sh
+
+# Edit credentials
+sudo nano /opt/onad/.env
+
+# Start
+sudo systemctl start onad
+```
+
+Manage the service:
+
+```bash
+sudo systemctl status onad          # status
+sudo systemctl restart onad         # restart
+sudo journalctl -u onad -f          # live logs
+sudo journalctl -u onad --since today  # today's logs
+```
+
+### supervisord (alternative)
+
+```bash
+sudo cp deploy/onad.supervisor.conf /etc/supervisor/conf.d/onad.conf
+sudo mkdir -p /var/log/onad
+sudo supervisorctl reread
+sudo supervisorctl update
+sudo supervisorctl start onad
+```
+
 ## Bot Commands
 
 | Command | Description |
 |---|---|
-| `/start` | Welcome message & command list |
-| `/templates` | List available VM templates |
-| `/deploy` | Start VM deployment wizard |
+| `/start` | Welcome message & quick actions |
+| `/help` | Full command list with descriptions |
+| `/templates` | List templates (click to deploy) |
+| `/deploy` | VM deployment wizard |
 | `/vms` | List VMs with action buttons |
-| `/vminfo <id>` | Show VM details |
+| `/vminfo <id>` | VM detail & specs |
+| `/ping <id>` | Health check (ping) |
+| `/exec <id> <cmd>` | Run SSH command on VM |
 | `/cancel` | Cancel current operation |
 
 ## Deploy Flow
 
 ```
-/deploy
+/deploy (or click template from /templates)
   → Select template
-  → Choose: Quick Deploy (defaults) or Custom
-  → Enter VM name (or auto-generate)
-  → [Custom] Set CPU, RAM, disk size
-  → Set password (or skip)
-  → Choose how many VMs
+  → Quick Deploy (defaults) or Custom
+  → VM name (or auto-generate)
+  → [Custom] CPU, RAM, disk
+  → Password (or skip)
+  → Number of VMs
   → Confirm & deploy
+  → Click result to view VM detail & IP
 ```
-
-After deployment, the bot returns VM IDs and names. Use `/vminfo <id>` to check the IP once the VM is running.
 
 ## Architecture
 
-| File | Purpose |
-|---|---|
-| `main.py` | Entry point, bot setup |
-| `config.py` | Environment variable loader |
-| `one_client.py` | OpenNebula XML-RPC wrapper |
-| `handlers.py` | All Telegram bot handlers |
+```
+one-autodeploy/
+├── main.py           # Entry point, bot setup
+├── config.py         # Environment variable loader
+├── one_client.py     # OpenNebula XML-RPC wrapper
+├── handlers.py       # All Telegram bot handlers
+├── requirements.txt
+├── .env.example
+└── deploy/
+    ├── install.sh              # Automated installer
+    ├── onad.service            # systemd unit file
+    └── onad.supervisor.conf    # supervisord config
+```

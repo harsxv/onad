@@ -1,0 +1,28 @@
+[Unit]
+Description=OpenNebula Auto Deploy Telegram Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=onad
+Group=onad
+WorkingDirectory=/opt/onad
+ExecStart=/opt/onad/.venv/bin/python main.py
+Restart=always
+RestartSec=5
+
+EnvironmentFile=/opt/onad/.env
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=onad
+
+# Hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/onad
+
+[Install]
+WantedBy=multi-user.target
