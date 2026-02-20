@@ -216,6 +216,8 @@ class OneClient:
             else el.findtext("MONITORING/GUEST_IP", "N/A")
         )
 
+        vcpu = el.findtext("TEMPLATE/VCPU") or el.findtext("TEMPLATE/CPU", "N/A")
+
         return {
             "id": el.findtext("ID", ""),
             "name": el.findtext("NAME", ""),
@@ -224,7 +226,7 @@ class OneClient:
             "state_str": state_str,
             "state_emoji": _state_emoji(state_str),
             "cpu": el.findtext("TEMPLATE/CPU", "N/A"),
-            "vcpu": el.findtext("TEMPLATE/VCPU", "N/A"),
+            "vcpu": vcpu,
             "memory": el.findtext("TEMPLATE/MEMORY", "N/A"),
             "disk_size": el.findtext("TEMPLATE/DISK/SIZE", "N/A"),
             "ip": primary_ip,
