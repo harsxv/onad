@@ -9,6 +9,7 @@ from typing import Optional
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatAction, ParseMode
+from telegram.error import BadRequest
 from telegram.ext import (
     CallbackQueryHandler,
     CommandHandler,
@@ -790,8 +791,10 @@ async def vm_action_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     try:
         vm = await one.vm_info(vid)
         await _show_vm_detail(query.message, vm, edit=True)
-    except Exception:
+    except BadRequest:
         pass
+    except Exception as e:
+        logger.warning("Failed to refresh VM %s after action: %s", vid, e)
 
 
 async def vm_refresh_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -801,6 +804,9 @@ async def vm_refresh_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
     try:
         vm = await one.vm_info(vid)
         await _show_vm_detail(query.message, vm, edit=True)
+    except BadRequest as e:
+        if "Message is not modified" not in str(e):
+            await query.edit_message_text(f"❌ Error: {html.escape(str(e))}", parse_mode=ParseMode.HTML)
     except Exception as e:
         await query.edit_message_text(f"❌ Error: {html.escape(str(e))}", parse_mode=ParseMode.HTML)
 
@@ -964,10 +970,12 @@ async def ping_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     vid = int(query.data.split(":")[1])
     try:
         vm = await one.vm_info(vid)
+        await _do_ping(query.message, vm, edit=True)
+    except BadRequest as e:
+        if "Message is not modified" not in str(e):
+            await query.edit_message_text(f"❌ Error: {html.escape(str(e))}", parse_mode=ParseMode.HTML)
     except Exception as e:
         await query.edit_message_text(f"❌ Error: {html.escape(str(e))}", parse_mode=ParseMode.HTML)
-        return
-    await _do_ping(query.message, vm, edit=True)
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1219,6 +1227,8 @@ async def quick_template_callback(update: Update, context: ContextTypes.DEFAULT_
 # ── Error handler ──────────────────────────────────────────────
 
 async def error_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if isinstance(context.error, BadRequest) and "Message is not modified" in str(context.error):
+        return
     logger.error("Exception while handling update %s:", update, exc_info=context.error)
     if update and update.effective_message:
         await update.effective_message.reply_text("⚠ Terjadi error. Coba lagi.")
