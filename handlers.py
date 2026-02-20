@@ -1233,6 +1233,7 @@ deploy_conversation = ConversationHandler(
         CommandHandler("deploy", deploy_start),
         CallbackQueryHandler(quick_template_callback, pattern=r"^qtmpl:"),
     ],
+    per_message=False,
     states={
         SELECT_TEMPLATE: [CallbackQueryHandler(template_selected, pattern=r"^tmpl:")],
         DEPLOY_MODE: [CallbackQueryHandler(mode_selected, pattern=r"^mode:")],
