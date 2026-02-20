@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import warnings
 
@@ -33,16 +32,11 @@ COMMANDS = [
 
 
 async def post_init(app):
-    for attempt in range(1, 6):
-        try:
-            await app.bot.set_my_commands(COMMANDS)
-            logger.info("Bot commands registered. Bot is ready.")
-            return
-        except (TimedOut, NetworkError) as e:
-            logger.warning("Attempt %d/5 — failed to reach Telegram API: %s", attempt, e)
-            if attempt < 5:
-                await asyncio.sleep(attempt * 2)
-    logger.error("Could not register bot commands after 5 attempts. Continuing anyway...")
+    try:
+        await app.bot.set_my_commands(COMMANDS)
+        logger.info("Bot commands registered. Bot is ready.")
+    except (TimedOut, NetworkError) as e:
+        logger.warning("Failed to register bot commands: %s (will work anyway)", e)
 
 
 def main():
@@ -58,6 +52,9 @@ def main():
     app = (
         ApplicationBuilder()
         .token(TELEGRAM_TOKEN)
+        .connect_timeout(30)
+        .read_timeout(30)
+        .write_timeout(30)
         .post_init(post_init)
         .build()
     )
