@@ -13,7 +13,11 @@ ALLOWED_USERS = os.getenv("ALLOWED_USERS", "")
 
 SSH_USER = os.getenv("SSH_USER", "root")
 SSH_KEY_PATH = os.getenv("SSH_KEY_PATH", "")
-SSH_TIMEOUT = int(os.getenv("SSH_TIMEOUT", "15"))
+
+try:
+    SSH_TIMEOUT = max(1, min(int(os.getenv("SSH_TIMEOUT", "15")), 120))
+except ValueError:
+    SSH_TIMEOUT = 15
 
 
 def get_allowed_users() -> list[int]:

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import html
+import ipaddress
 import random
+import re
 import string
 import logging
 from typing import Optional
@@ -23,6 +25,16 @@ from config import SSH_KEY_PATH, SSH_TIMEOUT, SSH_USER, get_allowed_users
 from one_client import format_size, one
 
 logger = logging.getLogger(__name__)
+
+MAX_ERR_LEN = 200
+
+
+def _safe_error(e: Exception) -> str:
+    """Return a user-safe error string, stripping paths and credentials."""
+    msg = str(e)[:MAX_ERR_LEN]
+    msg = re.sub(r"(/[\w./\-]+)", "[path]", msg)
+    msg = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", "[ip]", msg)
+    return msg
 
 # ── Conversation states ────────────────────────────────────────
 (
@@ -79,20 +91,37 @@ def _rand_suffix(length: int = 4) -> str:
 
 
 def _sanitize_name(name: str) -> str:
-    return "".join(c if c.isalnum() or c in "-_." else "-" for c in name.lower())
+    sanitized = "".join(c if c.isalnum() or c in "-_." else "-" for c in name.lower())
+    return sanitized[:63]
+
+
+def _validate_ip(ip: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip)
+        return not addr.is_loopback and not addr.is_link_local
+    except ValueError:
+        return False
+
+
+def _escape_one_value(value: str) -> str:
+    """Escape a value for OpenNebula template syntax."""
+    return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
 def _build_extra_template(cfg: dict) -> str:
     lines: list[str] = []
     if cfg.get("cpu"):
-        lines.append(f'CPU = "{cfg["cpu"]}"')
-        lines.append(f'VCPU = "{cfg["cpu"]}"')
+        cpu = str(int(cfg["cpu"]))
+        lines.append(f'CPU = "{cpu}"')
+        lines.append(f'VCPU = "{cpu}"')
     if cfg.get("ram"):
-        lines.append(f'MEMORY = "{cfg["ram"]}"')
+        ram = str(int(cfg["ram"]))
+        lines.append(f'MEMORY = "{ram}"')
     if cfg.get("disk"):
-        lines.append(f'DISK = [ SIZE = "{cfg["disk"]}" ]')
+        disk = str(int(cfg["disk"]))
+        lines.append(f'DISK = [ SIZE = "{disk}" ]')
     if cfg.get("password"):
-        pw = cfg["password"].replace('"', '\\"')
+        pw = _escape_one_value(cfg["password"])
         lines.append(f'CONTEXT = [ PASSWORD = "{pw}" ]')
     return "\n".join(lines)
 
@@ -676,6 +705,8 @@ async def _send_vm_page(target, vms: list[dict], page: int, edit: bool = False):
 
 
 async def vm_page_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await _check_auth(update):
+        return
     query = update.callback_query
     await query.answer()
     page = int(query.data.split(":")[2])
@@ -691,6 +722,8 @@ async def vm_page_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def vm_selected_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await _check_auth(update):
+        return
     query = update.callback_query
     await query.answer()
     vid = int(query.data.split(":")[1])
@@ -798,6 +831,8 @@ async def vm_action_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
 
 async def vm_refresh_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await _check_auth(update):
+        return
     query = update.callback_query
     await query.answer("Refreshing...")
     vid = int(query.data.split(":")[1])
@@ -843,6 +878,8 @@ async def cmd_vminfo(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 async def _ping_ip(ip: str, count: int = 3) -> dict:
+    if not _validate_ip(ip):
+        raise ValueError(f"Invalid IP address: {ip}")
     proc = await asyncio.create_subprocess_exec(
         "ping", "-c", str(count), "-W", "3", ip,
         stdout=asyncio.subprocess.PIPE,
@@ -965,6 +1002,8 @@ async def _do_ping(target, vm: dict, edit: bool = False):
 
 
 async def ping_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await _check_auth(update):
+        return
     query = update.callback_query
     await query.answer("Pinging...")
     vid = int(query.data.split(":")[1])
@@ -986,12 +1025,14 @@ MAX_OUTPUT_LEN = 3500
 
 
 async def _ssh_exec(ip: str, command: str, password: Optional[str] = None) -> dict:
+    if not _validate_ip(ip):
+        raise ValueError(f"Invalid IP address: {ip}")
     import asyncssh
 
     connect_kwargs: dict = {
         "host": ip,
         "username": SSH_USER,
-        "known_hosts": None,
+        "known_hosts": None,  # SECURITY: disabled for freshly deployed VMs with no prior host keys
         "connect_timeout": SSH_TIMEOUT,
     }
 
@@ -1077,8 +1118,9 @@ async def cmd_exec(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
     except Exception as e:
+        logger.error("SSH error to %s: %s", ip, e)
         await update.message.reply_text(
-            f"❌ SSH error ke <code>{ip}</code>:\n<code>{html.escape(str(e))}</code>",
+            f"❌ SSH error:\n<code>{html.escape(_safe_error(e))}</code>",
             parse_mode=ParseMode.HTML,
         )
         return
@@ -1114,6 +1156,8 @@ async def cmd_exec(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 async def help_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await _check_auth(update):
+        return
     query = update.callback_query
     await query.answer()
     action = query.data.split(":")[1]
