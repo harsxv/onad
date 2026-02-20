@@ -201,8 +201,19 @@ async def cmd_templates(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Tidak ada template tersedia.")
         return
 
-    text = _format_template_list(templates) + f"\nGunakan /deploy untuk buat VM."
-    await update.message.reply_text(text, parse_mode=ParseMode.HTML)
+    text = _format_template_list(templates)
+
+    buttons = []
+    for t in templates:
+        specs = f"{t['vcpu']}C · {format_size(t['memory'], compact=True)} · {format_size(t['disk_size'], compact=True)}"
+        buttons.append([InlineKeyboardButton(
+            f"🚀 {t['name']}  [{specs}]",
+            callback_data=f"qtmpl:{t['id']}",
+        )])
+
+    await update.message.reply_text(
+        text, reply_markup=InlineKeyboardMarkup(buttons), parse_mode=ParseMode.HTML,
+    )
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -576,9 +587,19 @@ async def deploy_confirmed(update: Update, context: ContextTypes.DEFAULT_TYPE):
             lines.append(f"  ✕ {html.escape(err)}")
 
     lines.append(f"\n{SEP_THIN}")
-    lines.append("Cek IP dan detail: /vminfo <code>&lt;id&gt;</code>")
+    lines.append("Klik VM di bawah untuk cek detail & IP:")
 
-    await query.edit_message_text("\n".join(lines), parse_mode=ParseMode.HTML)
+    buttons = []
+    for r in results:
+        buttons.append([InlineKeyboardButton(
+            f"🖥 #{r['id']}  {html.escape(r['name'])}",
+            callback_data=f"vm:{r['id']}",
+        )])
+    buttons.append([InlineKeyboardButton("📋 Semua VMs", callback_data="vms:page:0")])
+
+    await query.edit_message_text(
+        "\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons), parse_mode=ParseMode.HTML,
+    )
     context.user_data.pop("deploy", None)
     return ConversationHandler.END
 
@@ -633,7 +654,7 @@ async def _send_vm_page(target, vms: list[dict], page: int, edit: bool = False):
 
     buttons = []
     for v in page_vms:
-        label = f"{v['state_emoji']} {v['name']}  [{v['state_str']}]"
+        label = f"{v['state_emoji']} #{v['id']}  {v['name']}  [{v['state_str']}]"
         buttons.append([InlineKeyboardButton(label, callback_data=f"vm:{v['id']}")])
 
     nav = []
@@ -681,12 +702,13 @@ async def vm_selected_callback(update: Update, context: ContextTypes.DEFAULT_TYP
 
 async def _show_vm_detail(target, vm: dict, edit: bool = False):
     ip_list = ", ".join(vm["ips"]) if vm["ips"] and vm["ips"][0] != "N/A" else "—"
+    vid = vm["id"]
 
     cpu_str = f"{vm['vcpu']} vCPU"
     text = (
         f"{_header('VM DETAIL')}\n\n"
         f"  <b>{html.escape(vm['name'])}</b>\n"
-        f"  {vm['state_emoji']} {vm['state_str']}  ·  ID <code>{vm['id']}</code>\n"
+        f"  {vm['state_emoji']} {vm['state_str']}  ·  ID <code>{vid}</code>\n"
         f"{_subheader('Resources')}\n"
         f"{_kv('CPU', cpu_str, '⚙')}\n"
         f"{_kv('RAM', format_size(vm['memory']), '💾')}\n"
@@ -695,11 +717,18 @@ async def _show_vm_detail(target, vm: dict, edit: bool = False):
         f"{_kv('IP', ip_list, '🌐')}\n"
     )
 
+    if vm["ip"] and vm["ip"] != "N/A" and vm["state_str"] == "RUNNING":
+        text += (
+            f"\n{SEP_THIN}\n"
+            f"💡 <code>/exec {vid} uptime</code>\n"
+            f"💡 <code>/ping {vid}</code>"
+        )
+
     buttons = _action_buttons_for_state(vm)
 
-    util_row = [InlineKeyboardButton("🔄 Refresh", callback_data=f"vmref:{vm['id']}")]
+    util_row = [InlineKeyboardButton("🔄 Refresh", callback_data=f"vmref:{vid}")]
     if vm["ip"] and vm["ip"] != "N/A" and vm["state_str"] == "RUNNING":
-        util_row.append(InlineKeyboardButton("🏥 Ping", callback_data=f"ping:{vm['id']}"))
+        util_row.append(InlineKeyboardButton("🏥 Ping", callback_data=f"ping:{vid}"))
     buttons.append(util_row)
     buttons.append([InlineKeyboardButton("◀ Kembali", callback_data="vms:page:0")])
 
@@ -885,10 +914,16 @@ async def _do_ping(target, vm: dict, edit: bool = False):
             f"  <b>{html.escape(vm['name'])}</b>  ·  <code>{ip}</code>\n\n"
             "  🔴 <b>TIMEOUT</b> — tidak merespons"
         )
+        kb = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton("🔄 Coba lagi", callback_data=f"ping:{vm['id']}"),
+                InlineKeyboardButton("◀ VM Detail", callback_data=f"vm:{vm['id']}"),
+            ],
+        ])
         if edit:
-            await target.edit_text(text, parse_mode=ParseMode.HTML)
+            await target.edit_text(text, reply_markup=kb, parse_mode=ParseMode.HTML)
         else:
-            await target.reply_text(text, parse_mode=ParseMode.HTML)
+            await target.reply_text(text, reply_markup=kb, parse_mode=ParseMode.HTML)
         return
 
     if result["reachable"]:
@@ -909,7 +944,10 @@ async def _do_ping(target, vm: dict, edit: bool = False):
         text += f"{latency}  <i>(min/avg/max)</i>\n"
 
     kb = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔄 Ping lagi", callback_data=f"ping:{vm['id']}")],
+        [
+            InlineKeyboardButton("🔄 Ping lagi", callback_data=f"ping:{vm['id']}"),
+            InlineKeyboardButton("◀ VM Detail", callback_data=f"vm:{vm['id']}"),
+        ],
     ])
     if edit:
         await target.edit_text(text, reply_markup=kb, parse_mode=ParseMode.HTML)
@@ -1081,9 +1119,16 @@ async def help_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not templates:
             await query.edit_message_text("Tidak ada template tersedia.")
             return
-        text = _format_template_list(templates) + f"\nGunakan /deploy untuk buat VM."
-        kb = InlineKeyboardMarkup([[InlineKeyboardButton("◀ Kembali", callback_data="help:show")]])
-        await query.edit_message_text(text, reply_markup=kb, parse_mode=ParseMode.HTML)
+        text = _format_template_list(templates)
+        buttons = []
+        for t in templates:
+            specs = f"{t['vcpu']}C · {format_size(t['memory'], compact=True)} · {format_size(t['disk_size'], compact=True)}"
+            buttons.append([InlineKeyboardButton(
+                f"🚀 {t['name']}  [{specs}]",
+                callback_data=f"qtmpl:{t['id']}",
+            )])
+        buttons.append([InlineKeyboardButton("◀ Kembali", callback_data="help:show")])
+        await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(buttons), parse_mode=ParseMode.HTML)
 
     elif action == "deploy":
         text = (
@@ -1120,6 +1165,54 @@ async def help_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _send_vm_page(query.message, vms, page=0, edit=True)
 
 
+# ── Quick deploy from /templates ────────────────────────────────
+
+async def quick_template_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """When user clicks a template from /templates, jump into deploy flow."""
+    if not await _check_auth(update):
+        return
+    query = update.callback_query
+    await query.answer()
+    tid = int(query.data.split(":")[1])
+
+    try:
+        tmpl = await one.template_info(tid)
+    except Exception as e:
+        await query.edit_message_text(f"❌ Error: {html.escape(str(e))}", parse_mode=ParseMode.HTML)
+        return
+
+    context.user_data["deploy"] = {
+        "template_id": tid,
+        "template_name": tmpl["name"],
+        "default_cpu": tmpl["vcpu"],
+        "default_ram": tmpl["memory"],
+        "default_disk": tmpl["disk_size"],
+        "cpu": None,
+        "ram": None,
+        "disk": None,
+        "password": None,
+        "vm_name": None,
+        "count": 1,
+        "custom": False,
+    }
+
+    specs = f"{tmpl['vcpu']} vCPU · {format_size(tmpl['memory'], compact=True)} · {format_size(tmpl['disk_size'], compact=True)}"
+    text = (
+        f"{_header('DEPLOY VM')}\n\n"
+        f"📦 <b>{html.escape(tmpl['name'])}</b>\n"
+        f"    {specs}\n\n"
+        "Pilih mode deployment:"
+    )
+    kb = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("⚡ Quick Deploy", callback_data="mode:default"),
+            InlineKeyboardButton("⚙ Custom", callback_data="mode:custom"),
+        ]
+    ])
+    await query.edit_message_text(text, reply_markup=kb, parse_mode=ParseMode.HTML)
+    return DEPLOY_MODE
+
+
 # ── Error handler ──────────────────────────────────────────────
 
 async def error_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1133,7 +1226,10 @@ async def error_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 deploy_conversation = ConversationHandler(
-    entry_points=[CommandHandler("deploy", deploy_start)],
+    entry_points=[
+        CommandHandler("deploy", deploy_start),
+        CallbackQueryHandler(quick_template_callback, pattern=r"^qtmpl:"),
+    ],
     states={
         SELECT_TEMPLATE: [CallbackQueryHandler(template_selected, pattern=r"^tmpl:")],
         DEPLOY_MODE: [CallbackQueryHandler(mode_selected, pattern=r"^mode:")],
