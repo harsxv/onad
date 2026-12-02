@@ -44,9 +44,9 @@ def main():
         raise SystemExit("TELEGRAM_TOKEN is not set. Check your .env file.")
 
     if not get_allowed_users():
-        logger.warning(
-            "ALLOWED_USERS is empty — bot is accessible to EVERYONE. "
-            "Set ALLOWED_USERS in .env to restrict access."
+        raise SystemExit(
+            "ALLOWED_USERS is not set. Add the Telegram user IDs allowed to use "
+            "the bot (comma-separated) to your .env file."
         )
 
     app = (

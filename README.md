@@ -31,7 +31,7 @@ nano .env
 | `ONE_XMLRPC` | OpenNebula XML-RPC endpoint (e.g. `http://10.0.0.1:2633/RPC2`) |
 | `ONE_USERNAME` | OpenNebula username |
 | `ONE_PASSWORD` | OpenNebula password |
-| `ALLOWED_USERS` | *(optional)* comma-separated Telegram user IDs to restrict access |
+| `ALLOWED_USERS` | **required** comma-separated Telegram user IDs allowed to use the bot. The bot refuses to start if this is empty (get your ID from [@userinfobot](https://t.me/userinfobot)) |
 | `SSH_USER` | *(optional)* SSH user for `/exec`, default: `root` |
 | `SSH_KEY_PATH` | *(optional)* path to SSH private key |
 | `SSH_TIMEOUT` | *(optional)* SSH timeout in seconds, default: `15` |

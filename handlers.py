@@ -74,10 +74,9 @@ def _kv(key: str, value: str, icon: str = "") -> str:
 
 async def _check_auth(update: Update) -> bool:
     allowed = get_allowed_users()
-    if not allowed:
-        return True
-    uid = update.effective_user.id
-    if uid in allowed:
+    # Deny by default: an empty allowlist means nobody is authorized.
+    user = update.effective_user
+    if allowed and user is not None and user.id in allowed:
         return True
     if update.callback_query:
         await update.callback_query.answer("⛔ Unauthorized", show_alert=True)
